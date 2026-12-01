@@ -1,0 +1,4 @@
+node_modules/
+.bridge-token
+.env
+.DS_Store

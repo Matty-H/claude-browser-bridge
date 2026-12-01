@@ -1,0 +1,17 @@
+{
+  "name": "claude-browser-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pont de navigation à deux navigateurs : un Chromium esclave piloté par Playwright, un serveur relais, un navigateur maître (Chrome + extension Claude) qui lit le miroir et envoie des commandes.",
+  "scripts": {
+    "server": "node server.js",
+    "slave": "node slave.js",
+    "postinstall": "playwright install chromium"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "playwright": "^1.47.0",
+    "sanitize-html": "^2.13.0",
+    "ws": "^8.18.0"
+  }
+}
