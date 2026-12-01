@@ -1,69 +1,81 @@
 # claude-browser-bridge
 
-Pont de navigation à deux navigateurs :
+> **Proof of concept.** This project is a research and educational proof of concept. It is not a product, is not maintained as one, and is provided "as is", without warranty of any kind. You are solely responsible for how you use it; the author accepts no liability for any use, misuse or damage arising from it. See [Disclaimer](#disclaimer).
 
-- un **esclave** : un Chromium piloté par Playwright (`slave.js`) ;
-- un **relais** : un petit serveur local (`server.js`) qui affiche un miroir de la page de l'esclave et lui transmet des commandes ;
-- un **maître** : votre navigateur habituel (par exemple Chrome avec l'extension Claude), qui lit le miroir et envoie les commandes.
+A two-browser navigation bridge:
+
+- a **slave**: a Chromium instance driven by Playwright (`slave.js`);
+- a **relay**: a small local server (`server.js`) that shows a mirror of the slave's page and forwards commands to it;
+- a **master**: your usual browser (for example Chrome with the Claude extension), which reads the mirror and sends the commands.
 
 ```
-maître (navigateur)  ──HTTP──▶  relais (127.0.0.1:3000)  ◀──WebSocket──  esclave (Chromium/Playwright)
+master (browser)  ──HTTP──▶  relay (127.0.0.1:3000)  ◀──WebSocket──  slave (Chromium/Playwright)
 ```
 
-> **Avertissement de sécurité.** Cet outil donne le contrôle complet d'un navigateur, y compris l'exécution de JavaScript arbitraire (`evaluate`). Lisez la section [Sécurité](#sécurité) avant de l'utiliser, et ne l'exposez jamais sur un réseau.
+## Why this exists
+
+Agent harnesses such as the Claude browser extension refuse to open, read or scrape certain URLs: the restriction is enforced by the harness itself, whatever the user asks.
+
+This bridge works around that restriction. The agent in the master browser only ever visits `localhost`; the real site is loaded by a separate Playwright browser, and the agent sees it through the mirror and acts on it through relay commands.
+
+That is the whole point of the tool, and also its main risk: the harness's per-site guardrails no longer apply, so everything they protected you from becomes your responsibility. Read the [Security](#security) section before using it.
+
+> **Security warning.** This tool gives full control of a browser, including arbitrary JavaScript execution (`evaluate`). Never expose it on a network.
 
 ## Installation
 
-Node.js 18 ou plus récent.
+Node.js 18 or later.
 
 ```sh
-npm install        # installe aussi le Chromium de Playwright
+npm install        # also installs Playwright's Chromium
 ```
 
-## Utilisation
+## Usage
 
-Dans un premier terminal, lancez le relais :
+In a first terminal, start the relay:
 
 ```sh
 npm run server
 ```
 
-Il affiche une URL contenant un jeton, de la forme `http://localhost:3000/?token=…`. Ouvrez-la dans le navigateur maître : le jeton est déposé dans un cookie et disparaît de la barre d'adresse.
+It prints a URL containing a token, of the form `http://localhost:3000/?token=…`. Open it in the master browser: the token is stored in a cookie and removed from the address bar.
 
-Dans un second terminal, lancez l'esclave :
+In a second terminal, start the slave:
 
 ```sh
 npm run slave
 ```
 
-L'esclave lit le jeton dans le fichier `.bridge-token` écrit par le relais. Relancer le relais génère un nouveau jeton : il faut alors rouvrir l'URL affichée.
+The slave reads the token from the `.bridge-token` file written by the relay. Restarting the relay generates a new token, so you have to reopen the printed URL.
 
-### Variables d'environnement
+The relay's page and log messages are in French.
 
-| Variable | Défaut | Rôle |
+### Environment variables
+
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| `PORT` | `3000` | Port du relais (toujours sur `127.0.0.1`). |
-| `BRIDGE_TOKEN` | aléatoire | Fixe le jeton au lieu d'en générer un à chaque démarrage. |
-| `RELAY_WS` | `ws://127.0.0.1:3000/relay` | Adresse du relais vue par l'esclave. |
-| `START_URL` | `about:blank` | Page ouverte par l'esclave au démarrage. |
-| `HEADLESS` | non défini | `1` pour lancer l'esclave sans fenêtre. |
+| `PORT` | `3000` | Relay port (always on `127.0.0.1`). |
+| `BRIDGE_TOKEN` | random | Pins the token instead of generating one at each start. |
+| `RELAY_WS` | `ws://127.0.0.1:3000/relay` | Relay address as seen by the slave. |
+| `START_URL` | `about:blank` | Page the slave opens at startup. |
+| `HEADLESS` | unset | `1` to run the slave without a window. |
 
-## Commandes
+## Commands
 
-Une commande est un objet JSON, saisi dans le formulaire de la page miroir ou envoyé à l'API.
+A command is a JSON object, typed into the form on the mirror page or sent to the API.
 
-| Action | Paramètres |
+| Action | Parameters |
 | --- | --- |
-| `goto` | `url` (http ou https uniquement), `timeout?` |
+| `goto` | `url` (http or https only), `timeout?` |
 | `click` | `selector`, `timeout?` |
 | `type` | `selector`, `text`, `clear?`, `delay?` |
 | `press` | `selector`, `key` |
 | `waitForSelector` | `selector`, `timeout?` |
 | `scroll` | `selector` |
-| `evaluate` | `script` (expression JavaScript évaluée dans la page) |
-| `screenshot` | aucun |
+| `evaluate` | `script` (JavaScript expression evaluated in the page) |
+| `screenshot` | none |
 
-Dans le miroir, les attributs `id` et `name` de la page cible sont renommés en `data-id` et `data-name`. Un élément affiché avec `data-id="login"` se cible donc avec le sélecteur `#login` côté esclave.
+In the mirror, the target page's `id` and `name` attributes are renamed to `data-id` and `data-name`. An element shown with `data-id="login"` is therefore targeted with the selector `#login` on the slave side.
 
 ### API
 
@@ -78,28 +90,36 @@ curl -X POST http://127.0.0.1:3000/api/command \
   -d '{"action":"goto","url":"https://example.com"}'
 ```
 
-- `GET /api/state` renvoie `{ url, title, html, updatedAt }` (HTML déjà nettoyé).
-- `POST /api/command` renvoie `{ ok, result?, error? }`. Seul `application/json` est accepté.
+- `GET /api/state` returns `{ url, title, html, updatedAt }` (HTML already sanitized).
+- `POST /api/command` returns `{ ok, result?, error? }`. Only `application/json` is accepted.
 
-## Sécurité
+## Security
 
-### Protections en place
+### Protections in place
 
-- Le relais n'écoute que sur `127.0.0.1`.
-- Toutes les routes et le WebSocket exigent le jeton (cookie `HttpOnly` / `SameSite=Strict`, ou en-tête `Authorization: Bearer`).
-- L'en-tête `Host` est vérifié (contre le DNS rebinding), ainsi que `Origin` sur les requêtes d'écriture (contre le CSRF).
-- Le WebSocket `/relay` refuse toute connexion provenant d'une page web.
-- Le HTML de la page cible est nettoyé avant affichage (ni script, ni style, ni formulaire, ni cadre), et une Content-Security-Policy à nonce bloque tout script non émis par le relais.
-- `goto` n'accepte que des URL `http(s)`.
+- The relay listens on `127.0.0.1` only.
+- Every route and the WebSocket require the token (`HttpOnly` / `SameSite=Strict` cookie, or `Authorization: Bearer` header).
+- The `Host` header is checked (against DNS rebinding), and so is `Origin` on write requests (against CSRF).
+- The `/relay` WebSocket rejects any connection coming from a web page.
+- The target page's HTML is sanitized before display (no script, style, form or frame), and a nonce-based Content-Security-Policy blocks any script not emitted by the relay.
+- `goto` only accepts `http(s)` URLs.
 
-### Risques qui restent, à connaître
+### Remaining risks you should know about
 
-- **Injection de prompt.** Le miroir montre du contenu web arbitraire sur une page `localhost`. Si un agent IA lit ce miroir, une page hostile peut y glisser des instructions qui semblent venir de vous. Ne laissez pas un agent piloter le pont sans surveillance sur des sites non fiables, surtout avec `evaluate`.
-- **Contournement des permissions par site.** L'agent du navigateur maître ne voit que `localhost`, mais agit en réalité sur le site ouvert dans l'esclave. Les garde-fous par site de votre extension ne s'appliquent donc pas : c'est à vous de décider où l'esclave a le droit d'aller.
-- **Sessions de l'esclave.** Toute personne disposant du jeton agit avec les comptes connectés dans l'esclave. Ne partagez ni le jeton ni `.bridge-token`.
-- **Historique en clair.** Les 20 dernières commandes, texte tapé compris (donc les mots de passe), sont affichées sur la page miroir et gardées en mémoire jusqu'à l'arrêt du relais.
-- **Images distantes.** Le miroir charge les images de la page cible depuis le navigateur maître, ce qui révèle votre adresse IP aux serveurs concernés.
-- **La confirmation est une aide, pas une barrière.** La boîte de confirmation des actions à effet de bord n'existe que dans le formulaire ; l'API exécute directement toute commande authentifiée.
-- **Pas d'accès distant.** Aucun chiffrement n'est prévu. Pour un usage à distance, passez par un tunnel SSH plutôt que d'ouvrir le port.
+- **No per-site guardrails.** Bypassing the harness's URL restrictions is what this tool is for. The agent believes it is on `localhost` while it acts on the site open in the slave, so you alone decide where the slave is allowed to go.
+- **Prompt injection.** The mirror shows arbitrary web content on a `localhost` page. A hostile page can plant instructions that look as if they came from you. Do not let an agent drive the bridge unattended on untrusted sites, especially with `evaluate`.
+- **Slave sessions.** Anyone holding the token acts with the accounts logged in on the slave. Do not share the token or `.bridge-token`.
+- **Plain-text history.** The last 20 commands, typed text included (so passwords too), are shown on the mirror page and kept in memory until the relay stops.
+- **Remote images.** The mirror loads the target page's images from the master browser, which reveals your IP address to the servers involved.
+- **The confirmation is a convenience, not a barrier.** The confirmation dialog for side-effect actions only exists in the form; the API directly runs any authenticated command.
+- **No remote access.** There is no encryption. For remote use, go through an SSH tunnel instead of opening the port.
 
-Respectez les conditions d'utilisation des sites que vous automatisez.
+## Disclaimer
+
+This is a proof of concept, published to demonstrate that a harness's URL restrictions can be sidestepped with a local mirror, and to let others study the technique and its security implications. It is not intended for production use.
+
+- The software is provided "as is", without warranty of any kind, express or implied.
+- The author does not endorse and is not responsible for any use of this code, including use that violates a website's terms of service, an AI provider's usage policies, or any applicable law.
+- By using it, you accept full responsibility for what you do with it.
+
+A site blocked by your harness may be blocked because its owner does not allow automated access. Check the terms of service and `robots.txt` of the sites you automate, and the usage policies of the agent you plug into the bridge, before using this tool on them.
